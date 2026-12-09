@@ -35,6 +35,7 @@ func TestAgentTab(t *testing.T) {
 		{"default", "", "claude", "claude --permission-mode auto", false},
 		{"claude", "claude", "claude", "claude --permission-mode auto", false},
 		{"codex", "codex", "codex", "codex", false},
+		{"opencode", "opencode", "opencode", "opencode --auto", false},
 		{"verbatim command", "claude --model opus", "claude", "claude --model opus", false},
 		{"none", "none", "", "", true},
 	}

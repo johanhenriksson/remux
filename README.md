@@ -190,9 +190,12 @@ workspace in config, or per invocation with `--agent`:
 agent: codex
 ```
 
-Known agents (`claude`, `codex`) are started with sensible flags — `claude` runs
-in auto permission mode — and receive the `-p` prompt as a positional argument.
-Any other value is used as the command line verbatim, so
+Known agents (`claude`, `codex`, `opencode`) are started with sensible flags —
+`claude` runs in auto permission mode, `opencode` with `--auto`. On herdr they
+are started as named agents and the `-p` prompt is submitted with
+`herdr agent prompt`. On tmux, `claude` and `codex` receive the prompt as a
+positional argument and `opencode` gets it typed in, since its positional
+argument is a directory. Any other value is used as the command line verbatim, so
 `--agent "claude --model opus"` works too. Use `none` to skip the agent tab.
 
 ### Agent instructions
@@ -231,11 +234,17 @@ How the text reaches the agent:
   compaction.
 - **codex**: passed as `-c developer_instructions=...`. This replaces any
   `developer_instructions` from your codex config for that session.
+- **opencode**: written to the same file, listed in an `instructions` config
+  passed through the `OPENCODE_CONFIG_CONTENT` env var, and opencode is started
+  with `--standalone`. opencode reads config in its server, and the shared
+  background server never sees a per-launch env, so a workspace agent with
+  instructions runs its own private server.
 - **Other agent commands** get nothing. remux warns if you set `instructions`
   and the agent can't receive them.
 
 The instructions only apply to the agent remux starts. If you restart the agent
-by hand in the pane, start it with the same flag or it won't see them.
+by hand in the pane, start it with the same flag (and env, for opencode) or it
+won't see them.
 
 ### Env file
 

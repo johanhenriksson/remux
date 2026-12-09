@@ -198,9 +198,10 @@ evaluated with [expr-lang](https://expr-lang.org) (not Go templates; the daemon'
 ## Agent tab
 
 Tab 1 always runs the agent (unless `agent: none`). Default is `claude`.
-`claude` and `codex` are known agents and get sensible flags (claude runs in auto
-permission mode). With tmux the `-p` prompt is appended as a positional argument;
-with herdr the agent is started with `herdr agent start` and the prompt is
+`claude`, `codex` and `opencode` are known agents and get sensible flags (claude
+runs in auto permission mode, opencode with `--auto`). With tmux the `-p` prompt
+is appended as a positional argument (typed in for opencode, whose positional
+argument is a directory); with herdr the agent is started with `herdr agent start` and the prompt is
 submitted with `herdr agent prompt`. Any other value is used verbatim as a
 command line, so `--agent "claude --model opus"` works.
 
@@ -212,7 +213,10 @@ ports) followed by the project's `instructions`. Define ports in `env` and
 reference them as `{{ env.X }}` in `instructions`; the base deliberately leaves
 port layouts to the project. claude gets `--append-system-prompt-file` pointing at
 `remux-instructions.md` in the worktree's git dir (rewritten on every open). codex
-gets `-c developer_instructions=...`. Other agent commands get nothing, with a
+gets `-c developer_instructions=...`. opencode gets the same file through
+`OPENCODE_CONFIG_CONTENT` (`{"instructions":[path]}`) and runs with
+`--standalone`, since the shared background server doesn't see per-launch env.
+Other agent commands get nothing, with a
 warning only if `instructions` is set. This applies only to the agent remux
 starts: if you restart the agent by hand in the pane, it loses the
 instructions unless you pass the flag yourself.

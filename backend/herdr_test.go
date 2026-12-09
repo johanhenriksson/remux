@@ -367,3 +367,39 @@ func TestHerdrAgentArgsKeepSpacesInOneArgument(t *testing.T) {
 		t.Fatalf("agent start:\n got: %q\nwant: %q", f.calls[3], want)
 	}
 }
+
+func TestHerdrOpencodeAgentTab(t *testing.T) {
+	f, b := addTabsFake(nil)
+	content := `{"instructions":["/repo/.git/worktrees/repo-feat/remux-instructions.md"]}`
+	tabs := []config.Tab{{
+		Name: "opencode", Cmd: "opencode --auto", Prompt: "go", AgentName: "feat",
+		AgentArgs: []string{"--standalone"},
+		AgentEnv:  map[string]string{"OPENCODE_CONFIG_CONTENT": content},
+	}}
+	if err := b.AddTabs(testSpace, tabs, nil); err != nil {
+		t.Fatal(err)
+	}
+	expectCalls(t, f,
+		"worktree list --cwd /repo",
+		"pane list --workspace w4",
+		"tab rename w4:t2 opencode",
+		"pane run w4:p2 export 'OPENCODE_CONFIG_CONTENT="+content+"'",
+		"agent start feat --kind opencode --pane w4:p2 -- --auto --standalone",
+		"agent prompt feat go",
+	)
+}
+
+func TestHerdrOpencodeWithoutEnvStartsDirectly(t *testing.T) {
+	f, b := addTabsFake(nil)
+	tabs := []config.Tab{{Name: "opencode", Cmd: "opencode --auto", Prompt: "go", AgentName: "feat"}}
+	if err := b.AddTabs(testSpace, tabs, nil); err != nil {
+		t.Fatal(err)
+	}
+	expectCalls(t, f,
+		"worktree list --cwd /repo",
+		"pane list --workspace w4",
+		"tab rename w4:t2 opencode",
+		"agent start feat --kind opencode --pane w4:p2 -- --auto",
+		"agent prompt feat go",
+	)
+}

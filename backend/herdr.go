@@ -222,7 +222,7 @@ func (h *herdrBackend) AddTabs(space Space, tabs []config.Tab, env map[string]st
 			}
 		}
 
-		tab = tab.InlineArgs().InlinePrompt()
+		tab = tab.Inline()
 		if tab.Cmd != "" {
 			if err := h.call(nil, "pane", "run", pane, tab.Cmd); err != nil {
 				return err
@@ -264,6 +264,14 @@ const agentReadyTimeout = 2 * time.Minute
 // `herdr agent prompt|read|wait <name>`.
 func (h *herdrBackend) startAgent(pane string, tab config.Tab, kind string, args []string) error {
 	name := tab.AgentName
+	// `agent start` launches the canonical executable itself and takes no
+	// env, so the agent's env is exported in its pane's shell first. The pane
+	// is dedicated to the agent, so nothing else sees it.
+	if len(tab.AgentEnv) > 0 {
+		if err := h.call(nil, "pane", "run", pane, "export "+tab.EnvAssignments()); err != nil {
+			return err
+		}
+	}
 	start := []string{"agent", "start", name, "--kind", kind, "--pane", pane}
 	// herdr quotes agent args for the pane's shell itself, so extra args
 	// (which may contain spaces) are passed through unquoted
