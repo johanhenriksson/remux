@@ -1,6 +1,7 @@
 package spaces
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,6 +108,39 @@ func TestCodexGetsDeveloperInstructions(t *testing.T) {
 	}
 	if strings.ContainsAny(arg, "\n\r") {
 		t.Fatalf("codex arg must be a single line: %q", arg)
+	}
+}
+
+func TestOpencodeGetsConfigInstructions(t *testing.T) {
+	path, tab := openWithAgent(t, instructionsConfig, "opencode")
+	if tab == nil {
+		t.Fatal("no agent tab")
+	}
+	if tab.Cmd != "opencode --auto" || tab.Prompt != "do it" {
+		t.Fatalf("agent tab changed: cmd=%q prompt=%q", tab.Cmd, tab.Prompt)
+	}
+	// The config is loaded by opencode's server, so it needs a private one
+	if len(tab.AgentArgs) != 1 || tab.AgentArgs[0] != "--standalone" {
+		t.Fatalf("agent args: %q", tab.AgentArgs)
+	}
+	var cfg struct{ Instructions []string }
+	if err := json.Unmarshal([]byte(tab.AgentEnv["OPENCODE_CONFIG_CONTENT"]), &cfg); err != nil || len(cfg.Instructions) != 1 {
+		t.Fatalf("OPENCODE_CONFIG_CONTENT: %q %v", tab.AgentEnv["OPENCODE_CONFIG_CONTENT"], err)
+	}
+	file := cfg.Instructions[0]
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(data), "API runs on port 11011.\n") {
+		t.Fatalf("instructions file:\n%s", data)
+	}
+	if !filepath.IsAbs(file) || strings.HasPrefix(file, path+string(filepath.Separator)) {
+		t.Fatalf("instructions file must be absolute and outside the worktree: %s", file)
+	}
+	out, err := exec.Command("git", "-C", path, "status", "--porcelain").Output()
+	if err != nil || len(strings.TrimSpace(string(out))) != 0 {
+		t.Fatalf("git status not clean: %q %v", out, err)
 	}
 }
 

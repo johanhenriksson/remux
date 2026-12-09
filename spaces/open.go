@@ -177,12 +177,11 @@ func setup(space *Space, env map[string]string) error {
 	return nil
 }
 
-// agentCommands maps known agent names to the command that starts them. These
-// CLIs accept an initial prompt as a positional argument, letting them start
-// working without typing into the TUI.
+// agentCommands maps known agent names to the command that starts them.
 var agentCommands = map[string]string{
-	"claude": "claude --permission-mode auto",
-	"codex":  "codex",
+	"claude":   "claude --permission-mode auto",
+	"codex":    "codex",
+	"opencode": "opencode --auto",
 }
 
 const defaultAgent = "claude"

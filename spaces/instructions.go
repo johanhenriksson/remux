@@ -1,6 +1,7 @@
 package spaces
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -20,8 +21,8 @@ func (s *Space) Instructions(env map[string]string) (string, error) {
 }
 
 // applyInstructions adds the workspace instructions to the agent tab's
-// arguments, in the agent's system prompt (claude) or developer instructions
-// (codex). Other agent commands get nothing; a warning is printed only when
+// arguments, in the agent's system prompt (claude), developer instructions
+// (codex) or config instructions (opencode). Other agent commands get nothing; a warning is printed only when
 // the project set instructions explicitly.
 func applyInstructions(tab *config.Tab, space *Space, env map[string]string) error {
 	kind, _, known := config.AgentKind(tab.Cmd)
@@ -44,20 +45,49 @@ func applyInstructions(tab *config.Tab, space *Space, env map[string]string) err
 	case "claude":
 		// A file keeps the pane's command line short and avoids quoting
 		// multi-line text through the backends
-		path, err := git.GitPath(space.Path, instructionsFile)
+		path, err := writeInstructions(space, text)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, []byte(text+"\n"), 0644); err != nil {
-			return fmt.Errorf("failed to write instructions: %w", err)
-		}
 		tab.AgentArgs = append(tab.AgentArgs, "--append-system-prompt-file", path)
+	case "opencode":
+		// opencode has no flag for instructions, but reads extra config from
+		// OPENCODE_CONFIG_CONTENT, whose "instructions" lists files to add to
+		// the system prompt. The config is loaded by the server, so the agent
+		// needs a private one: the shared background server was started
+		// with some other env and never sees this one.
+		path, err := writeInstructions(space, text)
+		if err != nil {
+			return err
+		}
+		content, err := json.Marshal(map[string][]string{"instructions": {path}})
+		if err != nil {
+			return err
+		}
+		tab.AgentArgs = append(tab.AgentArgs, "--standalone")
+		if tab.AgentEnv == nil {
+			tab.AgentEnv = map[string]string{}
+		}
+		tab.AgentEnv["OPENCODE_CONFIG_CONTENT"] = string(content)
 	case "codex":
 		// codex has no file option for extra instructions. Escaping the
 		// newlines keeps the value on one line, which herdr requires.
 		tab.AgentArgs = append(tab.AgentArgs, "-c", "developer_instructions="+tomlString(text))
 	}
 	return nil
+}
+
+// writeInstructions writes the rendered instructions into the worktree's git
+// dir, out of `git status`, and returns the file's path.
+func writeInstructions(space *Space, text string) (string, error) {
+	path, err := git.GitPath(space.Path, instructionsFile)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(text+"\n"), 0644); err != nil {
+		return "", fmt.Errorf("failed to write instructions: %w", err)
+	}
+	return path, nil
 }
 
 // tomlString encodes s as a single-line TOML basic string.

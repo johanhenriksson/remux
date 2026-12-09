@@ -26,6 +26,9 @@ type Tab struct {
 	// AgentArgs are extra arguments for the agent command, unquoted (e.g. the
 	// workspace instructions). Backends quote them as needed. Not configurable.
 	AgentArgs []string `yaml:"-"`
+	// AgentEnv is extra environment for the agent command (e.g. the workspace
+	// instructions for opencode). Not configurable.
+	AgentEnv map[string]string `yaml:"-"`
 }
 
 // Config represents a workspace configuration file.
