@@ -77,6 +77,7 @@ type agentKind string
 const (
 	agentKindClaude agentKind = "claude"
 	agentKindCodex  agentKind = "codex"
+	agentKindAgy    agentKind = "agy"
 )
 
 type agentInvocation struct {
@@ -93,10 +94,16 @@ func buildAgentInvocation(agentCmd string, issue Issue, prompt, sessionID, sessi
 		return agentInvocation{}, fmt.Errorf("agent command is empty")
 	}
 
-	if filepath.Base(parts[0]) == "codex" {
+	switch filepath.Base(parts[0]) {
+	case "codex":
 		return agentInvocation{
 			kind:  agentKindCodex,
 			parts: codexAgentArgs(parts, prompt),
+		}, nil
+	case "agy":
+		return agentInvocation{
+			kind:  agentKindAgy,
+			parts: agyAgentArgs(parts, issue, prompt),
 		}, nil
 	}
 
@@ -132,6 +139,17 @@ func codexAgentArgs(parts []string, prompt string) []string {
 	return append(out, "--", prompt)
 }
 
+func agyAgentArgs(parts []string, issue Issue, prompt string) []string {
+	out := append([]string(nil), parts...)
+	if !hasFlag(out, "--output-format") {
+		out = append(out, "--output-format", "stream-json")
+	}
+	if hasLabel(issue.Labels, "max") && !hasFlag(out, "--effort") {
+		out = append(out, "--effort", "max")
+	}
+	return append(out, "-p", prompt)
+}
+
 func hasCodexExecSubcommand(parts []string) bool {
 	for _, part := range parts[1:] {
 		if part == "exec" || part == "e" {
@@ -144,6 +162,16 @@ func hasCodexExecSubcommand(parts []string) bool {
 func hasArg(parts []string, arg string) bool {
 	for _, part := range parts {
 		if part == arg {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFlag(parts []string, flag string) bool {
+	prefix := flag + "="
+	for _, part := range parts {
+		if part == flag || strings.HasPrefix(part, prefix) {
 			return true
 		}
 	}
@@ -262,12 +290,14 @@ func LaunchAgent(ctx context.Context, issue Issue, agentCmd, prompt, workspacePa
 		scanner := bufio.NewScanner(stdout)
 		scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 
+		var agyParser agyStreamParser
 		for scanner.Scan() {
 			if idleTimer != nil {
 				idleTimer.Reset(idleTimeout)
 			}
-			processStreamLine(prefix, scanner.Bytes(), invocation.kind, logger)
+			processStreamLine(prefix, scanner.Bytes(), invocation.kind, &agyParser, logger)
 		}
+		agyParser.flush(prefix, logger)
 
 		if idleTimer != nil {
 			idleTimer.Stop()
@@ -382,12 +412,113 @@ type contentBlock struct {
 	Input any    `json:"input"`
 }
 
-func processStreamLine(prefix string, line []byte, kind agentKind, logger *CommentLogger) {
-	if kind == agentKindCodex {
+func processStreamLine(prefix string, line []byte, kind agentKind, agyParser *agyStreamParser, logger *CommentLogger) {
+	switch kind {
+	case agentKindCodex:
 		processCodexStreamLine(prefix, line, logger)
+	case agentKindAgy:
+		agyParser.processLine(prefix, line, logger)
+	default:
+		processClaudeStreamLine(prefix, line, logger)
+	}
+}
+
+type agyStreamEvent struct {
+	Event      string          `json:"event"`
+	StepUpdate *agyStepUpdate  `json:"step_update"`
+	Result     *agyResultEvent `json:"result"`
+}
+
+type agyStepUpdate struct {
+	StepIndex int          `json:"step_index"`
+	State     string       `json:"state"`
+	StepType  string       `json:"step_type"`
+	ToolName  string       `json:"tool_name"`
+	TextDelta string       `json:"text_delta"`
+	ToolInfo  *agyToolInfo `json:"tool_info"`
+}
+
+type agyToolInfo struct {
+	Name string `json:"name"`
+}
+
+type agyResultEvent struct {
+	Status          string  `json:"status"`
+	Response        string  `json:"response"`
+	Error           string  `json:"error"`
+	DurationSeconds float64 `json:"duration_seconds"`
+	NumTurns        int     `json:"num_turns"`
+}
+
+// agyStreamParser accumulates streaming text_delta fragments for each
+// agent_response step before logging/flushing them as a complete message.
+type agyStreamParser struct {
+	hasStep   bool
+	stepIndex int
+	text      strings.Builder
+}
+
+func (p *agyStreamParser) processLine(prefix string, line []byte, logger *CommentLogger) {
+	var event agyStreamEvent
+	if err := json.Unmarshal(line, &event); err != nil {
 		return
 	}
-	processClaudeStreamLine(prefix, line, logger)
+
+	switch event.Event {
+	case "step_update":
+		if event.StepUpdate == nil {
+			return
+		}
+		step := event.StepUpdate
+		switch step.StepType {
+		case "agent_response":
+			if p.hasStep && p.stepIndex != step.StepIndex {
+				p.flush(prefix, logger)
+			}
+			p.hasStep = true
+			p.stepIndex = step.StepIndex
+			p.text.WriteString(step.TextDelta)
+			if step.State == "DONE" {
+				p.flush(prefix, logger)
+			}
+		case "tool":
+			if step.State == "DONE" {
+				name := step.ToolName
+				if name == "" && step.ToolInfo != nil {
+					name = step.ToolInfo.Name
+				}
+				if name != "" {
+					log.Printf("%s tool: %s", prefix, name)
+				}
+			}
+		}
+
+	case "result":
+		p.flush(prefix, logger)
+		if event.Result == nil {
+			return
+		}
+		res := event.Result
+		if res.Error != "" {
+			log.Printf("%s result: %s (%s) after %d turns (%.1fs)",
+				prefix, res.Status, firstLine(res.Error), res.NumTurns, res.DurationSeconds)
+		} else {
+			log.Printf("%s result: %s after %d turns (%.1fs)",
+				prefix, res.Status, res.NumTurns, res.DurationSeconds)
+		}
+	}
+}
+
+func (p *agyStreamParser) flush(prefix string, logger *CommentLogger) {
+	text := p.text.String()
+	p.text.Reset()
+	p.hasStep = false
+	if first := firstLine(text); first != "" {
+		log.Printf("%s text: %s", prefix, first)
+	}
+	if logger != nil && strings.TrimSpace(text) != "" {
+		logger.Append(text)
+	}
 }
 
 func processClaudeStreamLine(prefix string, line []byte, logger *CommentLogger) {

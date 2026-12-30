@@ -144,6 +144,48 @@ func TestOpencodeGetsConfigInstructions(t *testing.T) {
 	}
 }
 
+func TestAgyGetsAddDirInstructions(t *testing.T) {
+	path, tab := openWithAgent(t, instructionsConfig, "agy")
+	if tab == nil {
+		t.Fatal("no agent tab")
+	}
+	if tab.Cmd != "agy --mode auto" || tab.Prompt != "do it" {
+		t.Fatalf("agent tab changed: cmd=%q prompt=%q", tab.Cmd, tab.Prompt)
+	}
+	if len(tab.AgentArgs) != 2 || tab.AgentArgs[0] != "--add-dir" {
+		t.Fatalf("agent args: %q", tab.AgentArgs)
+	}
+	dir := tab.AgentArgs[1]
+	data, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), "You are running in a remux workspace") ||
+		!strings.HasSuffix(string(data), "API runs on port 11011.\n") {
+		t.Fatalf("instructions file:\n%s", data)
+	}
+	if !filepath.IsAbs(dir) || strings.HasPrefix(dir, path+string(filepath.Separator)) {
+		t.Fatalf("instructions dir must be absolute and outside the worktree: %s", dir)
+	}
+	// Dropping the space should clean up the instructions directory
+	if err := Drop(path, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("expected instructions dir to be removed on drop, got %v", err)
+	}
+}
+
+func TestAntigravityAliasGetsAddDirInstructions(t *testing.T) {
+	_, tab := openWithAgent(t, "backend: fake\n", "antigravity")
+	if tab == nil || tab.Cmd != "agy --mode auto" {
+		t.Fatalf("agent tab: %+v", tab)
+	}
+	if len(tab.AgentArgs) != 2 || tab.AgentArgs[0] != "--add-dir" {
+		t.Fatalf("agent args: %q", tab.AgentArgs)
+	}
+}
+
 func TestUnknownAgentGetsNoInstructions(t *testing.T) {
 	_, tab := openWithAgent(t, instructionsConfig, "aider --yes")
 	if tab == nil || tab.Cmd != "aider --yes" || len(tab.AgentArgs) != 0 {

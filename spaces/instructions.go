@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/johanhenriksson/remux/config"
@@ -14,6 +15,11 @@ import (
 // worktree's git dir, where it stays out of `git status`.
 const instructionsFile = "remux-instructions.md"
 
+// agyInstructionsDir is the directory under destDir holding per-workspace
+// AGENTS.md files for agy. Keeping it outside the main repo's .git dir stops
+// agy's upward traversal from loading rules from the main checkout.
+const agyInstructionsDir = ".instructions"
+
 // Instructions renders the workspace instructions for the agent. env is the
 // session env, visible to the template as {{ env.X }}.
 func (s *Space) Instructions(env map[string]string) (string, error) {
@@ -22,8 +28,9 @@ func (s *Space) Instructions(env map[string]string) (string, error) {
 
 // applyInstructions adds the workspace instructions to the agent tab's
 // arguments, in the agent's system prompt (claude), developer instructions
-// (codex) or config instructions (opencode). Other agent commands get nothing; a warning is printed only when
-// the project set instructions explicitly.
+// (codex), config instructions (opencode) or an added rules directory (agy).
+// Other agent commands get nothing; a warning is printed only when the project
+// set instructions explicitly.
 func applyInstructions(tab *config.Tab, space *Space, env map[string]string) error {
 	kind, _, known := config.AgentKind(tab.Cmd)
 	if !known {
@@ -73,8 +80,41 @@ func applyInstructions(tab *config.Tab, space *Space, env map[string]string) err
 		// codex has no file option for extra instructions. Escaping the
 		// newlines keeps the value on one line, which herdr requires.
 		tab.AgentArgs = append(tab.AgentArgs, "-c", "developer_instructions="+tomlString(text))
+	case "agy":
+		// agy has no system-prompt flag, but loads AGENTS.md from any directory
+		// added with --add-dir. Keeping the directory under destDir (not inside
+		// the main repo's .git/worktrees) ensures agy's upward repo-root scan
+		// does not walk into the main checkout and load its rules too.
+		dir, err := writeAgyInstructions(space, text)
+		if err != nil {
+			return err
+		}
+		tab.AgentArgs = append(tab.AgentArgs, "--add-dir", dir)
 	}
 	return nil
+}
+
+// agyInstructionsPath returns the per-workspace directory holding AGENTS.md
+// for agy under destDir.
+func agyInstructionsPath(destDir, spaceName string) string {
+	return filepath.Join(destDir, agyInstructionsDir, spaceName)
+}
+
+// writeAgyInstructions writes the rendered instructions as AGENTS.md inside a
+// workspace-scoped directory under destDir and returns that directory's path.
+func writeAgyInstructions(space *Space, text string) (string, error) {
+	absPath, err := filepath.Abs(space.Path)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve space path: %w", err)
+	}
+	dir := agyInstructionsPath(filepath.Dir(absPath), space.Name)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", fmt.Errorf("failed to create instructions dir: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(text+"\n"), 0644); err != nil {
+		return "", fmt.Errorf("failed to write instructions: %w", err)
+	}
+	return dir, nil
 }
 
 // writeInstructions writes the rendered instructions into the worktree's git

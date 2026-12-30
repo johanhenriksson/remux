@@ -179,9 +179,11 @@ func setup(space *Space, env map[string]string) error {
 
 // agentCommands maps known agent names to the command that starts them.
 var agentCommands = map[string]string{
-	"claude":   "claude --permission-mode auto",
-	"codex":    "codex",
-	"opencode": "opencode --auto",
+	"claude":      "claude --permission-mode auto",
+	"codex":       "codex",
+	"opencode":    "opencode --auto",
+	"agy":         "agy --mode auto",
+	"antigravity": "agy --mode auto",
 }
 
 const defaultAgent = "claude"

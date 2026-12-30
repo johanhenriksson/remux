@@ -6,17 +6,25 @@ import (
 	"strings"
 )
 
-// agentKinds are the agent CLIs remux knows, and whether each accepts an
-// initial prompt as a positional argument. Agents that don't (opencode reads
-// its positional argument as a directory) get the prompt typed in instead, or
-// through `herdr agent prompt` on herdr.
-var agentKinds = map[string]struct{ positionalPrompt bool }{
-	"claude":   {positionalPrompt: true},
-	"codex":    {positionalPrompt: true},
-	"opencode": {positionalPrompt: false},
+// agentSpec describes how a known agent CLI receives an initial interactive
+// prompt on command-line backends (tmux). On herdr, known agents are started
+// with `herdr agent start` and prompted via `herdr agent prompt`.
+type agentSpec struct {
+	positionalPrompt bool
+	promptFlag       string // when set, passed before the prompt (e.g. "--prompt-interactive")
 }
 
-// AgentKind returns the agent kind ("claude", "codex", "opencode") of a
+// agentKinds are the agent CLIs remux knows. Agents without positionalPrompt or
+// promptFlag (opencode reads its positional argument as a directory) get the
+// prompt typed in instead on tmux.
+var agentKinds = map[string]agentSpec{
+	"claude":   {positionalPrompt: true},
+	"codex":    {positionalPrompt: true},
+	"opencode": {},
+	"agy":      {promptFlag: "--prompt-interactive"},
+}
+
+// AgentKind returns the agent kind ("claude", "codex", "opencode", "agy") of a
 // command line and its remaining arguments, or ok=false if the command isn't a
 // known agent.
 func AgentKind(cmd string) (kind string, args []string, ok bool) {
@@ -66,18 +74,27 @@ func (t Tab) EnvAssignments() string {
 }
 
 // InlinePrompt moves the tab's prompt into its command line when the command
-// is a known agent that accepts a positional prompt. Returns the tab unchanged
-// otherwise, leaving the prompt to be typed in.
+// is a known agent that accepts an interactive prompt on the command line
+// (positionally or via a flag). Returns the tab unchanged otherwise, leaving
+// the prompt to be typed in.
 func (t Tab) InlinePrompt() Tab {
 	prompt := strings.TrimSpace(t.Prompt)
 	if prompt == "" {
 		return t
 	}
 	kind, _, ok := AgentKind(t.Cmd)
-	if !ok || !agentKinds[kind].positionalPrompt {
+	if !ok {
 		return t
 	}
-	t.Cmd += " " + shellQuote(prompt)
+	spec := agentKinds[kind]
+	switch {
+	case spec.promptFlag != "":
+		t.Cmd += " " + spec.promptFlag + " " + shellQuote(prompt)
+	case spec.positionalPrompt:
+		t.Cmd += " " + shellQuote(prompt)
+	default:
+		return t
+	}
 	t.Prompt = ""
 	return t
 }

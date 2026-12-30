@@ -190,11 +190,12 @@ workspace in config, or per invocation with `--agent`:
 agent: codex
 ```
 
-Known agents (`claude`, `codex`, `opencode`) are started with sensible flags —
-`claude` runs in auto permission mode, `opencode` with `--auto`. On herdr they
-are started as named agents and the `-p` prompt is submitted with
-`herdr agent prompt`. On tmux, `claude` and `codex` receive the prompt as a
-positional argument and `opencode` gets it typed in, since its positional
+Known agents (`claude`, `codex`, `opencode`, `agy` / `antigravity`) are started
+with sensible flags — `claude` runs in auto permission mode, `opencode` with
+`--auto`, `agy` with `--mode auto`. On herdr they are started as named agents
+and the `-p` prompt is submitted with `herdr agent prompt`. On tmux, `claude`
+and `codex` receive the prompt as a positional argument, `agy` receives it via
+`--prompt-interactive`, and `opencode` gets it typed in, since its positional
 argument is a directory. Any other value is used as the command line verbatim, so
 `--agent "claude --model opus"` works too. Use `none` to skip the agent tab.
 
@@ -239,6 +240,10 @@ How the text reaches the agent:
   with `--standalone`. opencode reads config in its server, and the shared
   background server never sees a per-launch env, so a workspace agent with
   instructions runs its own private server.
+- **agy** (`antigravity`): written to `AGENTS.md` in a workspace-scoped
+  directory under the worktree root (`.instructions/<space>`, outside the
+  worktree and main repository, removed on `remux drop`) and passed with
+  `--add-dir`.
 - **Other agent commands** get nothing. remux warns if you set `instructions`
   and the agent can't receive them.
 
@@ -319,17 +324,20 @@ before uninstalling remux.
 ### Daemon agent commands
 
 The daemon reads `agent.command` from `WORKFLOW.md`. Claude commands keep the
-existing stream-json invocation, while commands starting with `codex` run through
-Codex exec JSONL mode:
+existing stream-json invocation, commands starting with `codex` run through
+Codex exec JSONL mode, and commands starting with `agy` run through Antigravity
+CLI headless `stream-json` mode:
 
 ```yaml
 agent:
   command: "codex exec --json"
 ```
 
-Remux adds `exec` and `--json` when they are omitted, then appends the rendered
-workflow prompt as the final positional argument. Add any Codex model, profile,
-sandbox, or approval flags directly to `agent.command`.
+For Codex, remux adds `exec` and `--json` when they are omitted, then appends
+the rendered workflow prompt as the final positional argument. For Antigravity
+(`agy`), remux adds `--output-format stream-json` (and `--effort max` when the
+issue has the `max` label) if omitted, then passes the prompt with `-p`. Add any
+model, profile, sandbox, or approval flags directly to `agent.command`.
 
 ## License
 
