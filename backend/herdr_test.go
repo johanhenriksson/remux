@@ -403,3 +403,21 @@ func TestHerdrOpencodeWithoutEnvStartsDirectly(t *testing.T) {
 		"agent prompt feat go",
 	)
 }
+
+func TestHerdrAgyAgentTab(t *testing.T) {
+	f, b := addTabsFake(nil)
+	tabs := []config.Tab{{
+		Name: "agy", Cmd: "agy --mode auto", Prompt: "go", AgentName: "feat",
+		AgentArgs: []string{"--add-dir", "/wt/.instructions/repo-feat"},
+	}}
+	if err := b.AddTabs(testSpace, tabs, nil); err != nil {
+		t.Fatal(err)
+	}
+	expectCalls(t, f,
+		"worktree list --cwd /repo",
+		"pane list --workspace w4",
+		"tab rename w4:t2 agy",
+		"agent start feat --kind agy --pane w4:p2 -- --mode auto --add-dir /wt/.instructions/repo-feat",
+		"agent prompt feat go",
+	)
+}

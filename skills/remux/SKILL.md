@@ -198,12 +198,14 @@ evaluated with [expr-lang](https://expr-lang.org) (not Go templates; the daemon'
 ## Agent tab
 
 Tab 1 always runs the agent (unless `agent: none`). Default is `claude`.
-`claude`, `codex` and `opencode` are known agents and get sensible flags (claude
-runs in auto permission mode, opencode with `--auto`). With tmux the `-p` prompt
-is appended as a positional argument (typed in for opencode, whose positional
-argument is a directory); with herdr the agent is started with `herdr agent start` and the prompt is
-submitted with `herdr agent prompt`. Any other value is used verbatim as a
-command line, so `--agent "claude --model opus"` works.
+`claude`, `codex`, `opencode`, and `agy` (alias `antigravity`) are known agents
+and get sensible flags (claude runs in auto permission mode, opencode with
+`--auto`, agy with `--mode auto`). With tmux the `-p` prompt is appended as a
+positional argument for claude and codex, passed via `--prompt-interactive` for
+agy, and typed in for opencode (whose positional argument is a directory); with
+herdr the agent is started with `herdr agent start` and the prompt is submitted
+with `herdr agent prompt`. Any other value is used verbatim as a command line,
+so `--agent "claude --model opus"` works.
 
 ### Workspace instructions
 
@@ -216,6 +218,8 @@ port layouts to the project. claude gets `--append-system-prompt-file` pointing 
 gets `-c developer_instructions=...`. opencode gets the same file through
 `OPENCODE_CONFIG_CONTENT` (`{"instructions":[path]}`) and runs with
 `--standalone`, since the shared background server doesn't see per-launch env.
+agy gets `--add-dir` pointing at a workspace-scoped directory under the worktree
+root (`.instructions/<space>/AGENTS.md`, removed on `remux drop`).
 Other agent commands get nothing, with a
 warning only if `instructions` is set. This applies only to the agent remux
 starts: if you restart the agent by hand in the pane, it loses the
@@ -231,8 +235,10 @@ The Markdown body is a Go template rendered per issue (`.Identifier`, `.Title`,
 and passed to the agent as the final positional argument.
 
 `agent.command` starting with `codex` runs through Codex exec JSONL mode (remux
-adds `exec` and `--json` if missing); otherwise the claude stream-json invocation
-is used. Add `--debug` for verbose logging.
+adds `exec` and `--json` if missing); starting with `agy` runs through
+Antigravity headless `stream-json` mode (remux adds `--output-format
+stream-json`, `--effort max` on the `max` label, and `-p <prompt>`); otherwise
+the claude stream-json invocation is used. Add `--debug` for verbose logging.
 
 ## Gotchas
 

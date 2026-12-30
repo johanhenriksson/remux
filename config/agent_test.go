@@ -13,6 +13,8 @@ func TestInlinePrompt(t *testing.T) {
 		{"claude with flags", Tab{Cmd: "claude --model opus", Prompt: "go"}, "claude --model opus 'go'", ""},
 		{"codex", Tab{Cmd: "codex", Prompt: "go"}, "codex 'go'", ""},
 		{"opencode keeps prompt", Tab{Cmd: "opencode --auto", Prompt: "go"}, "opencode --auto", "go"},
+		{"agy uses prompt-interactive", Tab{Cmd: "agy --mode auto", Prompt: "go"}, "agy --mode auto --prompt-interactive 'go'", ""},
+		{"agy with quotes escaped", Tab{Cmd: "agy --model gemini-4-neon-high", Prompt: "it's fine"}, `agy --model gemini-4-neon-high --prompt-interactive 'it'\''s fine'`, ""},
 		{"quotes escaped", Tab{Cmd: "claude", Prompt: "it's fine"}, `claude 'it'\''s fine'`, ""},
 		{"non-agent untouched", Tab{Cmd: "nvim .", Prompt: "typed"}, "nvim .", "typed"},
 		{"no prompt", Tab{Cmd: "claude"}, "claude", ""},
@@ -39,6 +41,9 @@ func TestAgentKind(t *testing.T) {
 	}
 	if kind, _, ok := AgentKind("opencode --auto"); !ok || kind != "opencode" {
 		t.Fatalf("opencode: got %q %v", kind, ok)
+	}
+	if kind, args, ok := AgentKind("/Users/u/.local/bin/agy --mode auto"); !ok || kind != "agy" || len(args) != 2 || args[1] != "auto" {
+		t.Fatalf("agy: got %q %q %v", kind, args, ok)
 	}
 	if _, _, ok := AgentKind("nvim ."); ok {
 		t.Fatal("nvim is not an agent")
@@ -81,5 +86,15 @@ func TestInline(t *testing.T) {
 	claude := Tab{Cmd: "claude", Prompt: "go"}.Inline()
 	if claude.Cmd != "claude 'go'" || claude.Prompt != "" {
 		t.Errorf("claude: got %+v", claude)
+	}
+
+	agy := Tab{
+		Cmd:       "agy --mode auto",
+		Prompt:    "go",
+		AgentArgs: []string{"--add-dir", "/tmp/.instructions/repo-feat"},
+	}.Inline()
+	wantAgy := `agy --mode auto '--add-dir' '/tmp/.instructions/repo-feat' --prompt-interactive 'go'`
+	if agy.Cmd != wantAgy || agy.Prompt != "" {
+		t.Errorf("agy: got %+v, want cmd %q", agy, wantAgy)
 	}
 }

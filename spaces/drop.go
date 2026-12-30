@@ -71,6 +71,7 @@ func Drop(worktreePath string, force bool) error {
 
 	// Unregister the space
 	destDir := filepath.Dir(worktreePath)
+	_ = os.RemoveAll(agyInstructionsPath(destDir, spaceName))
 	unlock, err := registry.Lock(destDir)
 	if err != nil {
 		return fmt.Errorf("failed to lock registry: %w", err)
